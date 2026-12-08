@@ -79,10 +79,43 @@ Preview deploys never touch production. They use the same Cloudflare project, so
 4. **Add both as GitHub secrets.** Repo → **Settings → Secrets and variables → Actions → New repository secret**:
    - `CLOUDFLARE_API_TOKEN` – the token from step 2
    - `CLOUDFLARE_ACCOUNT_ID` – the ID from step 3
-5. **Add a login.** There is none built in, and anyone who can open the site can download the whole database.
-   Dashboard → **Zero Trust → Access → Applications → Add an application → Self-hosted**, add
-   `natrep-explorer.pages.dev` and `*.natrep-explorer.pages.dev` (preview deploys), and a policy such as
-   "emails ending in @yourcompany.com". Free for up to 50 users.
+5. **Add a login.** There is none built in, and anyone who can open the site can download the whole database. See
+   [Login (Cloudflare Access)](#login-cloudflare-access) below.
+
+### Login (Cloudflare Access)
+
+The site, its database files and every preview deploy sit behind Cloudflare Access, which lives outside this repo:
+nothing in the code or the pipeline knows about it. Visitors get a Cloudflare page asking for their email. If the
+address is on the allow list, a one-time code is sent there, and after entering it they reach the app. Free for up to
+50 users.
+
+How it is set up, in the Cloudflare dashboard under **Zero Trust**:
+
+- **Login method:** **Integrations → Identity providers** lists **One-time PIN** (codes by email) as the only
+  provider. It is the default when no other provider is added.
+- **Application:** **Access → Applications** → a self-hosted application named `natrep-explorer.pages.dev`.
+  - Destinations: `natrep-explorer.pages.dev` (production) and `*.natrep-explorer.pages.dev` (preview deploys).
+  - Authentication: *Accept all available identity providers* on, which today means One-time PIN only.
+  - Session duration: 24 hours, but the policy's own duration wins (below).
+- **Policy:** `access-per-email`, action **Allow**, rule **Include → Emails** with the allowed addresses, session
+  duration 6 hours (people enter a new code every 6 hours). MFA, purpose justification, temporary authentication and
+  the RDP connection settings are off or left at their defaults; they don't apply here.
+- **Access settings** (account-wide): MFA methods and *Block traffic to all domains in this account* are off. Don't
+  turn the block on: it locks every domain in the Cloudflare account that has no Access application of its own.
+
+Common changes:
+
+- **Let someone in / remove someone:** edit the `access-per-email` policy and add or remove their email. To let a
+  whole company in, use **Include → Emails ending in** instead.
+- **Sign in less often:** raise the session duration in the policy, not the application, since the policy's wins.
+
+To check it works, open the site in a private window: you should get the Cloudflare login page. From a terminal,
+without signing in, the site and a database file should both answer with a `302` redirect to
+`<team>.cloudflareaccess.com`:
+
+```bash
+curl -sI https://natrep-explorer.pages.dev/db/natrep.db.0000 | grep -iE '^(HTTP|location)'
+```
 
 ### Deploy by hand
 
